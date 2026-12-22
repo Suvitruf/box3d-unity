@@ -77,6 +77,10 @@ namespace Box3D.Hybrid
         private float _halfSegment;
         private LineRenderer _line;
         private Vector3[] _renderPoints;
+        private bool _hasStarted;
+        private bool _needsRebuild;
+        private Vector3 _disabledStart; // where the ends were when the rope was disabled
+        private Vector3 _disabledEnd;
 
         internal RopeMode CurrentMode => Mode;
         internal bool HasBake => BakedPoints != null && BakedPoints.Length > 1;
@@ -104,6 +108,50 @@ namespace Box3D.Hybrid
             _line.useWorldSpace = true;
 
             // Start (not Awake) so every Box3DBody the ends may attach to already exists.
+            _hasStarted = true;
+            Build();
+        }
+
+        private void OnEnable()
+        {
+            if (!_hasStarted) return;
+
+            // A dynamic rope keeps its drape unless an end moved meanwhile: the joints would yank it
+            // across the gap. LateUpdate rebuilds it, once the attached bodies are enabled as well.
+            float tolerance = Radius * Radius;
+            _needsRebuild = _segments == null
+                || (StartWorld - _disabledStart).sqrMagnitude > tolerance
+                || (EndWorld - _disabledEnd).sqrMagnitude > tolerance;
+            if (_needsRebuild) return;
+
+            foreach (Body body in _segments)
+            {
+                if (body.IsValid) body.Enable();
+            }
+            if (_startPin.IsValid) _startPin.Enable();
+            if (_endPin.IsValid) _endPin.Enable();
+        }
+
+        private void OnDisable()
+        {
+            if (!_hasStarted) return;
+
+            _disabledStart = StartWorld;
+            _disabledEnd = EndWorld;
+            if (_segments != null)
+            {
+                foreach (Body body in _segments)
+                {
+                    if (body.IsValid) body.Disable();
+                }
+            }
+            if (_startPin.IsValid) _startPin.Disable();
+            if (_endPin.IsValid) _endPin.Disable();
+            if (_bakedBody.IsValid) _bakedBody.Disable();
+        }
+
+        private void Build()
+        {
             if (Mode == RopeMode.Baked) BuildBaked();
             else BuildDynamic();
             if (_collisionShapes != null)
@@ -280,6 +328,12 @@ namespace Box3D.Hybrid
 
         private void LateUpdate()
         {
+            if (_needsRebuild)
+            {
+                _needsRebuild = false;
+                DestroyNative();
+                Build();
+            }
             if (_segments == null) return;
 
             // _segments.Length, not Segments: the serialized field can be edited during play,
@@ -302,6 +356,11 @@ namespace Box3D.Hybrid
 
         private void OnDestroy()
         {
+            DestroyNative();
+        }
+
+        private void DestroyNative()
+        {
             Registry.Remove(this);
             if (_joints != null)
             {
@@ -320,6 +379,10 @@ namespace Box3D.Hybrid
             if (_startPin.IsValid) _startPin.Destroy();
             if (_endPin.IsValid) _endPin.Destroy();
             if (_bakedBody.IsValid) _bakedBody.Destroy();
+            _joints = null;
+            _segments = null;
+            _collisionShapes = null;
+            _startPin = _endPin = _bakedBody = default;
         }
 
         // --- shared with the editor (preview, bake) ---

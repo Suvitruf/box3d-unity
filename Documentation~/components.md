@@ -276,6 +276,10 @@ static collision, so the rope hangs over geometry exactly as it will in play mod
 Rendering goes through the rope's LineRenderer (style its material/width freely); the simulation
 drives its points every frame.
 
+Disabling the rope or its GameObject removes its collision. A dynamic rope resumes with the drape it
+had; if either end moved in the meantime, it is rebuilt taut between the new ends. A baked rope is
+rebuilt from the current Transform.
+
 ## Tooling components
 
 Drop-in components for diagnostics — all optional, none needed to simulate:
