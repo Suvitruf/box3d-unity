@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Unity.Collections;
 using Unity.Mathematics;
 using UnityEngine;
 
@@ -85,28 +86,23 @@ namespace Box3D.Hybrid
         private static TriangleMesh Build(Vector3[] vertices, int[] triangles, float3 center,
             float3 position, quaternion rotation, float3 scale)
         {
-            var points = new float3[vertices.Length];
+            // Native scratch memory: a denting body rebuilds often, and these arrays are large.
+            using var points = new NativeArray<float3>(vertices.Length, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
+            Span<float3> destination = points.AsSpan();
             for (int i = 0; i < vertices.Length; i++)
             {
-                points[i] = position + math.mul(rotation, ((float3)vertices[i] + center) * scale);
+                destination[i] = position + math.mul(rotation, ((float3)vertices[i] + center) * scale);
             }
-            return TriangleMesh.Create(points, FacingOutward(triangles, scale));
-        }
+            if (scale.x * scale.y * scale.z >= 0f) return TriangleMesh.Create(destination, triangles);
 
-        // Mesh collision is one-sided, and mirroring the vertices turns every triangle inside out.
-        // Returns a copy in that case: the caller may keep using its array.
-        private static int[] FacingOutward(int[] triangles, float3 scale)
-        {
-            if (scale.x * scale.y * scale.z >= 0f) return triangles;
-
-            var flipped = new int[triangles.Length];
-            for (int i = 0; i + 2 < triangles.Length; i += 3)
+            // Mesh collision is one-sided, and mirroring the vertices turns every triangle inside out.
+            using var flipped = new NativeArray<int>(triangles, Allocator.Temp);
+            Span<int> indices = flipped.AsSpan();
+            for (int i = 0; i + 2 < indices.Length; i += 3)
             {
-                flipped[i] = triangles[i];
-                flipped[i + 1] = triangles[i + 2];
-                flipped[i + 2] = triangles[i + 1];
+                (indices[i + 1], indices[i + 2]) = (indices[i + 2], indices[i + 1]);
             }
-            return flipped;
+            return TriangleMesh.Create(destination, indices);
         }
 
         // Adding zero turns -0 into 0, which hash differently.

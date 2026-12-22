@@ -1,3 +1,5 @@
+using System;
+using Unity.Collections;
 using Unity.Mathematics;
 using UnityEngine;
 
@@ -45,13 +47,7 @@ namespace Box3D.Hybrid
                 return default;
             }
 
-            var points = new float3[vertices.Length];
-            for (int i = 0; i < vertices.Length; i++)
-            {
-                points[i] = localPosition + math.mul(localRotation, ((float3)vertices[i] + LocalCenter) * scale);
-            }
-
-            Shape shape = CreateHullShape(body, points);
+            Shape shape = CreateHullShape(body, vertices, localPosition, localRotation, scale);
             if (!shape.IsValid)
             {
                 Debug.LogError($"[Box3D] {name}: no convex hull could be built from mesh '{Mesh.name}' " +
@@ -60,8 +56,16 @@ namespace Box3D.Hybrid
             return shape;
         }
 
-        private Shape CreateHullShape(Body body, float3[] points)
+        private Shape CreateHullShape(Body body, Vector3[] vertices, float3 position, quaternion rotation, float3 scale)
         {
+            // Native scratch memory: a denting body rebuilds often, and this array is large.
+            using var scratch = new NativeArray<float3>(vertices.Length, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
+            Span<float3> points = scratch.AsSpan();
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                points[i] = position + math.mul(rotation, ((float3)vertices[i] + LocalCenter) * scale);
+            }
+
             Hull hull = Hull.Create(points, _exceedsHullLimit ? math.min(MaxVertices, SafeMaxVertices) : MaxVertices);
             if (!hull.IsCreated && !_exceedsHullLimit && MaxVertices > SafeMaxVertices)
             {
@@ -86,13 +90,8 @@ namespace Box3D.Hybrid
         {
             if (vertices.Length < 4) return default;
 
-            var points = new float3[vertices.Length];
-            for (int i = 0; i < vertices.Length; i++)
-            {
-                points[i] = AttachedPosition + math.mul(AttachedRotation, ((float3)vertices[i] + LocalCenter) * AttachedScale);
-            }
-
-            return CreateHullShape(AttachedNativeBody, points); // invalid when degenerate — the old hull stays
+            // Invalid when degenerate — the old hull stays.
+            return CreateHullShape(AttachedNativeBody, vertices, AttachedPosition, AttachedRotation, AttachedScale);
         }
 
         private void OnDrawGizmosSelected()
