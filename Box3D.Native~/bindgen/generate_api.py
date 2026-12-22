@@ -48,6 +48,7 @@ ALLOWED = {
     "BodyType", "ShapeType",
     "WorldDef", "BodyDef", "ShapeDef", "CollisionFilter", "SurfaceMaterial", "Capacity",
     "MotionLocks", "QueryFilter", "MassData", "RayResult", "ExplosionDef", "B3Plane", "PlaneResult", "CollisionPlane", "PlaneSolverResult",
+    "WorldCastOutput",
 }
 
 # Avoid hiding System.Object members.

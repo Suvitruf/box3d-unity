@@ -9,7 +9,8 @@ namespace Box3D.Tests
 {
     /// <summary>Guards the generated public API layer: every extern that is eligible for
     /// forwarding (mapped prefix, id-first, publicly-visible types only) must be reachable as a
-    /// member on its public struct — either generated or hand-written. Skipped externs are the
+    /// member on its public struct — either generated or hand-written. Raw layer types (b3*, *Raw)
+    /// are public through UnsafeBindings but never part of that API. Skipped externs are the
     /// documented remainder (Docs/api-design.md).</summary>
     public class GeneratedApiTests
     {
@@ -66,11 +67,17 @@ namespace Box3D.Tests
                 "externs eligible for forwarding but unreachable on the public API:\n" + string.Join("\n", missing));
         }
 
+        private static bool IsRawLayerType(Type type)
+        {
+            return type.Name.StartsWith("b3", StringComparison.Ordinal) || type.Name.EndsWith("Raw", StringComparison.Ordinal);
+        }
+
         private static bool IsPubliclyUsable(Type type)
         {
             if (type == typeof(void)) return true;
             if (type.IsPointer) return false;
             if (type == typeof(NativeBool)) return true;
+            if (IsRawLayerType(type)) return false;
             return type.IsVisible && (type.IsPrimitive || type.IsEnum || type.IsValueType);
         }
     }
