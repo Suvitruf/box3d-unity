@@ -6,7 +6,8 @@ namespace Box3D.Hybrid
 {
     /// <summary>A directional wind volume. Every physics step it pushes the dynamic bodies inside
     /// its box zone along the GameObject's forward (+Z) axis — rotate the object to aim the wind.
-    /// Strength can gust over time with Perlin noise. The zone also blows the scene's
+    /// Strength can gust over time with Perlin noise. Bodies at rest in a steady wind may sleep; any
+    /// change of the force wakes them, so gusts keep bodies awake. The zone also blows the scene's
     /// <see cref="Box3DWater"/> surface (see Water Influence). Select the object to see the zone
     /// and a grid of arrows showing direction and (while playing) the live gust strength.</summary>
     [Icon("Packages/com.suvitruf.box3d/Box3D.Hybrid.Editor/Icons/Box3DWind.png")]
@@ -38,6 +39,10 @@ namespace Box3D.Hybrid
 
         private ShapeId[] _overlap = new ShapeId[512]; // broadphase results, grows to fit the zone
         private readonly HashSet<Body> _bodies = new HashSet<Body>();
+        private HashSet<Body> _pushed = new HashSet<Body>(); // bodies this wind acted on in the last step
+        private HashSet<Body> _pushedBefore = new HashSet<Body>();
+        private float3 _lastForce;
+        private bool _lastIgnoreMass;
 
         private void Awake()
         {
@@ -57,7 +62,11 @@ namespace Box3D.Hybrid
                 float noise = Mathf.PerlinNoise(Time.fixedTime * GustFrequency, 0.37f) * 2f - 1f;
                 _currentStrength = Strength * (1f + GustAmplitude * noise);
             }
-            if (Mathf.Abs(_currentStrength) < 1e-5f) return;
+            if (Mathf.Abs(_currentStrength) < 1e-5f)
+            {
+                WakePushedBodies();
+                return;
+            }
 
             // Broadphase pass over the zone's world AABB, then an exact test that the body origin
             // is inside the oriented zone.
@@ -94,6 +103,11 @@ namespace Box3D.Hybrid
             }
 
             float3 force = (float3)transform.forward * _currentStrength;
+            // A body can rest against a steady wind and sleep, but it must react when the wind changes.
+            bool hasChanged = !force.Equals(_lastForce) || IgnoreMass != _lastIgnoreMass;
+            _lastForce = force;
+            _lastIgnoreMass = IgnoreMass;
+            (_pushed, _pushedBefore) = (_pushedBefore, _pushed);
             // Hoisted: InverseTransformPoint re-derives the matrix per call, and this loop runs
             // per body per step.
             Matrix4x4 worldToLocal = transform.worldToLocalMatrix;
@@ -106,8 +120,31 @@ namespace Box3D.Hybrid
                     Mathf.Abs(local.y) > ZoneSize.y * 0.5f ||
                     Mathf.Abs(local.z) > ZoneSize.z * 0.5f) continue;
 
-                body.ApplyForceToCenter(IgnoreMass ? force * body.GetMass() : force, wake: true);
+                bool isNew = !_pushedBefore.Remove(body);
+                _pushed.Add(body);
+                body.ApplyForceToCenter(IgnoreMass ? force * body.GetMass() : force, wake: hasChanged || isNew);
             }
+            WakeAndClear(_pushedBefore); // no longer in the zone
+        }
+
+        private void OnDisable()
+        {
+            WakePushedBodies();
+        }
+
+        private void WakePushedBodies()
+        {
+            WakeAndClear(_pushed);
+        }
+
+        // A sleeping body may have been leaning on the wind, or even hovering in it.
+        private static void WakeAndClear(HashSet<Body> bodies)
+        {
+            foreach (Body body in bodies)
+            {
+                if (body.IsValid) body.SetAwake(true);
+            }
+            bodies.Clear();
         }
 
         // Matches the Forces category icon color.

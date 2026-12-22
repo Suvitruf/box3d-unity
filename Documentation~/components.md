@@ -220,7 +220,8 @@ Scene-authorable force fields — select one to see its gizmos:
 - **`Box3DWind`** — a box volume that pushes every dynamic body inside along the object's forward
   (+Z) axis each step; rotate the object to aim it. **Strength** is newtons (negative blows
   backward); **Ignore Mass** applies it as acceleration so light and heavy bodies drift equally;
-  **Gust Amplitude** / **Gust Frequency** add Perlin-noise gusting. Gizmos show the zone and a grid
+  **Gust Amplitude** / **Gust Frequency** add Perlin-noise gusting. With gusts off, a body at rest in
+  the wind may sleep; any change of the wind wakes it, while gusts keep bodies awake. Gizmos show the zone and a grid
   of arrows whose length follows the live gust strength in play mode.
 - **`Box3DExplosion`** — a radial impulse burst (native `World.Explode`) at the object's position:
   full **Impulse Per Area** inside **Radius**, fading to zero over **Falloff** beyond it. Trigger
