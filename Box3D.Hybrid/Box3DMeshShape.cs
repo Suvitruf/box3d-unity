@@ -58,7 +58,7 @@ namespace Box3D.Hybrid
                 points[i] = localPosition + math.mul(localRotation, ((float3)vertices[i] + LocalCenter) * scale);
             }
 
-            mesh = TriangleMesh.Create(points, triangles);
+            mesh = TriangleMesh.Create(points, FacingOutward(triangles, scale));
             if (!mesh.IsCreated) return default;
             try
             {
@@ -71,6 +71,22 @@ namespace Box3D.Hybrid
                 mesh.Destroy();
                 throw;
             }
+        }
+
+        // Mesh collision is one-sided, and mirroring the vertices turns every triangle inside out.
+        // Returns a copy in that case: the deformable passes the same array for every rebuild.
+        private static int[] FacingOutward(int[] triangles, float3 scale)
+        {
+            if (scale.x * scale.y * scale.z >= 0f) return triangles;
+
+            var flipped = new int[triangles.Length];
+            for (int i = 0; i + 2 < triangles.Length; i += 3)
+            {
+                flipped[i] = triangles[i];
+                flipped[i + 1] = triangles[i + 2];
+                flipped[i + 2] = triangles[i + 1];
+            }
+            return flipped;
         }
 
         // True crater collision from the dented vertices, reusing the visual mesh's topology.
@@ -88,7 +104,7 @@ namespace Box3D.Hybrid
                 points[i] = AttachedPosition + math.mul(AttachedRotation, ((float3)vertices[i] + LocalCenter) * AttachedScale);
             }
 
-            TriangleMesh rebuilt = TriangleMesh.Create(points, triangles);
+            TriangleMesh rebuilt = TriangleMesh.Create(points, FacingOutward(triangles, AttachedScale));
             if (!rebuilt.IsCreated) return default;
 
             Shape shape = AttachedNativeBody.CreateMeshShape(BuildDef(), rebuilt);
