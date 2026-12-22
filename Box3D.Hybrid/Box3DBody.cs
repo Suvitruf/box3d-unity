@@ -271,7 +271,15 @@ namespace Box3D.Hybrid
             foreach (IBox3DHitReceiver receiver in _hitReceivers)
             {
                 if (receiver is Behaviour behaviour && (!behaviour || !behaviour.isActiveAndEnabled)) continue;
-                receiver.OnBox3DHit(hit);
+                try
+                {
+                    receiver.OnBox3DHit(hit);
+                }
+                catch (Exception exception)
+                {
+                    // One faulty receiver must not cost the others their hits.
+                    Debug.LogException(exception, receiver as UnityEngine.Object);
+                }
             }
         }
 
