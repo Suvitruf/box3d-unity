@@ -39,6 +39,7 @@ namespace Box3D.Hybrid
         private float _stepMs;
         private float _fps;
         private GUIStyle _style;
+        private Font _font;
         private Texture2D _backdrop;
         private float _nextRefresh;
         // Built in LateUpdate; OnGUI runs (at least) twice per frame and would otherwise
@@ -133,6 +134,11 @@ namespace Box3D.Hybrid
             return $"{bytes} B";
         }
 
+        private void OnDestroy()
+        {
+            if (_font) Destroy(_font);
+        }
+
         private void EnsureStyle()
         {
             if (_style == null)
@@ -145,7 +151,8 @@ namespace Box3D.Hybrid
                     normal = { textColor = Color.white },
                 };
                 // Monospace so the columns line up.
-                _style.font = Font.CreateDynamicFontFromOSFont(new[] { "Consolas", "Menlo", "Courier New", "monospace" }, FontSize);
+                _font = Font.CreateDynamicFontFromOSFont(new[] { "Consolas", "Menlo", "Courier New", "monospace" }, FontSize);
+                _style.font = _font;
             }
             _style.fontSize = FontSize;
             if (_backdrop == null)
