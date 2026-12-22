@@ -125,9 +125,20 @@ namespace Box3D.Hybrid
             AttachTo(_ownBody, float3.zero, quaternion.identity, transform.lossyScale);
         }
 
-        private void OnDisable() => ReleaseCollision();
+        private void OnDisable()
+        {
+            ReleaseCollision();
+            ReleaseGeometryOnDisable();
+        }
 
-        private void OnDestroy() => ReleaseCollision();
+        private void OnDestroy()
+        {
+            ReleaseCollision();
+            // Geometry (mesh/height-field) is user-owned memory independent of the world — free it
+            // even when the world was destroyed first. ReleaseGeometry is idempotent, so the owning
+            // Box3DBody's sweep may run before or after this in any teardown order.
+            ReleaseGeometry();
+        }
 
         private void ReleaseCollision()
         {
@@ -149,10 +160,6 @@ namespace Box3D.Hybrid
                 if (!isBodyActive) owner.MarkMassOutdated();
                 _shape.Destroy(updateBodyMass: isBodyActive);
             }
-            // Geometry (mesh/height-field) is user-owned memory independent of the world — free it
-            // even when the world was destroyed first. ReleaseGeometry is idempotent, so the owning
-            // Box3DBody's sweep may run before or after this in any teardown order.
-            ReleaseGeometry();
         }
 
         /// <summary>A shape definition seeded from this component's material fields and the
@@ -310,6 +317,10 @@ namespace Box3D.Hybrid
         /// <summary>Frees any native geometry this shape owns. Called after the body — and its
         /// shapes — are destroyed, so referenced mesh/heightfield data outlives its shape.</summary>
         internal virtual void ReleaseGeometry() { }
+
+        /// <summary>Called when the shape is disabled and its native shape is gone. Override to keep
+        /// geometry that is expensive to rebuild; <see cref="ReleaseGeometry"/> still frees it later.</summary>
+        internal virtual void ReleaseGeometryOnDisable() => ReleaseGeometry();
 
         /// <summary>The shape's local center offset, rotated and offset into the body frame.</summary>
         protected float3 ShapeCenter(float3 localPosition, quaternion localRotation, float3 scale)

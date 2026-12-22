@@ -304,6 +304,9 @@ with naturally resting objects.
 
 - Mesh shapes are static-only (use a hull shape for dynamic concave-ish objects). Hull and mesh
   shapes read mesh vertices at runtime, so the mesh asset must have **Read/Write enabled**.
+- Mesh shapes with the same mesh content, scale, Center and placement on their body share one copy of the
+  collision geometry. A disabled mesh shape keeps it, so pooled objects re-enable quickly; destroying
+  the shape releases it.
 
 For anything beyond this, drop to the code API ([getting started](getting-started.md)) — the
 components and the API share the same world and interoperate (`Box3DBody.Body`, `Box3DShape.Shape`,
