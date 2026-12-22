@@ -22,10 +22,8 @@ namespace Box3D.Hybrid.Editor
 
         // Per-frame snapshot, per body (OnSceneGUI runs once per selected body): the inspector
         // runs two IMGUI passes per repaint and the scene view fires several events per frame —
-        // fetch contacts (and the scene body list for name resolution) once per frame instead of
-        // once per pass.
+        // fetch contacts once per frame instead of once per pass.
         private readonly Dictionary<Body, ContactData[]> _contacts = new Dictionary<Body, ContactData[]>();
-        private Box3DBody[] _sceneBodies;
         private int _snapshotFrame = -1;
 
         private ContactData[] ContactsThisFrame(Body body)
@@ -34,7 +32,6 @@ namespace Box3D.Hybrid.Editor
             {
                 _snapshotFrame = Time.frameCount;
                 _contacts.Clear();
-                _sceneBodies = null; // refreshed lazily, only if names are actually shown
             }
             if (!_contacts.TryGetValue(body, out ContactData[] contacts))
             {
@@ -42,11 +39,6 @@ namespace Box3D.Hybrid.Editor
                 _contacts[body] = contacts;
             }
             return contacts;
-        }
-
-        private Box3DBody[] SceneBodies()
-        {
-            return _sceneBodies ??= FindObjectsByType<Box3DBody>(FindObjectsSortMode.None);
         }
 
         public override void OnInspectorGUI()
@@ -82,13 +74,12 @@ namespace Box3D.Hybrid.Editor
             }
             else
             {
-                Box3DBody[] all = SceneBodies();
                 int shown = 0;
                 foreach (ContactData c in contacts)
                 {
                     if (shown++ >= 16) { EditorGUILayout.LabelField($"… and {contacts.Length - 16} more"); break; }
                     Summarize(c, out int points, out float peakImpulse, out float minSeparation);
-                    string other = OtherBodyName(c, body, all);
+                    string other = OtherBodyName(c, body);
                     EditorGUILayout.LabelField($"vs {other}",
                         $"{points} pt   impulse {peakImpulse:F2}   sep {minSeparation:F3}");
                 }
@@ -150,18 +141,11 @@ namespace Box3D.Hybrid.Editor
             if (points == 0) minSeparation = 0f;
         }
 
-        // Resolve the name of the OTHER body in the contact by matching ids against scene components
-        // (safe — no userData/GCHandle dereference). Raw-API bodies won't be found → "static/other".
-        private static string OtherBodyName(ContactData c, Body self, Box3DBody[] all)
+        // Raw-API bodies and shapes without a body component have no name → "static/other".
+        private static string OtherBodyName(ContactData c, Body self)
         {
-            Body a = c.ShapeA.GetBody();
-            Body b = c.ShapeB.GetBody();
-            Body other = a == self ? b : a;
-            foreach (Box3DBody component in all)
-            {
-                if (component && component.Body == other) return component.name;
-            }
-            return "static/other";
+            Shape other = c.ShapeA.GetBody() == self ? c.ShapeB : c.ShapeA;
+            return Box3DWorld.TryGetBody(other.Id, out Box3DBody component) ? component.name : "static/other";
         }
 
         // Keep the read-out and Scene drawing ticking while playing.
