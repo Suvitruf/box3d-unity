@@ -249,6 +249,20 @@ namespace Box3D.Hybrid
             return userData == IntPtr.Zero ? null : GCHandle.FromIntPtr(userData).Target as Box3DBody;
         }
 
+        /// <summary>Collects every shape whose bounds overlap the box, growing the buffer until all fit.
+        /// The engine visits static shapes first, so a truncated query would drop exactly the dynamic
+        /// bodies the force volumes are looking for.</summary>
+        internal int OverlapAll(B3Aabb aabb, ref ShapeId[] buffer)
+        {
+            int count = _world.OverlapAABB(aabb, QueryFilter.Default, buffer);
+            while (count == buffer.Length)
+            {
+                buffer = new ShapeId[buffer.Length * 2];
+                count = _world.OverlapAABB(aabb, QueryFilter.Default, buffer);
+            }
+            return count;
+        }
+
         private void LateUpdate()
         {
             // Debug overlay: box3d emits its geometry through the debug-draw bridge as Scene-view lines.

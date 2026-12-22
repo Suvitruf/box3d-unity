@@ -73,10 +73,8 @@ namespace Box3D.Hybrid
 
         private Box3DWorld _world;
         private float _lastSurfaceY = float.NaN;
-        private bool _warnedTruncated;
 
-        // Broadphase results; a zone overlapping more shapes than this gets truncated for a step.
-        private readonly ShapeId[] _overlap = new ShapeId[512];
+        private ShapeId[] _overlap = new ShapeId[512]; // broadphase results, grows to fit the zone
 
         // Submersion tracking for events + entry slap (swapped each step — no allocation).
         private HashSet<Body> _submerged = new HashSet<Body>();
@@ -175,12 +173,7 @@ namespace Box3D.Hybrid
                 UpperBound = new float3(center.x + half.x, surfaceY + (waves ? WaveAmplitude : 0f), center.z + half.z),
             };
 
-            int count = _world.World.OverlapAABB(water, QueryFilter.Default, _overlap);
-            if (count == _overlap.Length && !_warnedTruncated)
-            {
-                _warnedTruncated = true;
-                Debug.LogWarning($"[Box3DWaterVolume] more than {_overlap.Length} shapes in the water — extras get no buoyancy this step.", this);
-            }
+            int count = _world.OverlapAll(water, ref _overlap);
 
             float3 gravity = (float3)_world.GravityVector;
             float3 current = (float3)Current;

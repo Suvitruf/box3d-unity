@@ -36,8 +36,7 @@ namespace Box3D.Hybrid
         private bool _waterSearched;
         private float _currentStrength;
 
-        // Broadphase results; a zone overlapping more shapes than this gets truncated for a step.
-        private readonly ShapeId[] _overlap = new ShapeId[512];
+        private ShapeId[] _overlap = new ShapeId[512]; // broadphase results, grows to fit the zone
         private readonly HashSet<Body> _bodies = new HashSet<Body>();
 
         private void Awake()
@@ -71,7 +70,7 @@ namespace Box3D.Hybrid
                 UpperBound = (float3)transform.position + worldExtents,
             };
 
-            int count = _world.World.OverlapAABB(aabb, QueryFilter.Default, _overlap);
+            int count = _world.OverlapAll(aabb, ref _overlap);
             _bodies.Clear();
             for (int i = 0; i < count; i++)
             {
