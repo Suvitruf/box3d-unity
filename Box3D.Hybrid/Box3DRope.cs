@@ -77,6 +77,7 @@ namespace Box3D.Hybrid
         private float _halfSegment;
         private LineRenderer _line;
         private Vector3[] _renderPoints;
+        private bool _isLineAtRest; // the line already shows the pose the rope fell asleep in
         private bool _hasStarted;
         private bool _needsRebuild;
         private Vector3 _disabledStart; // where the ends were when the rope was disabled
@@ -334,7 +335,12 @@ namespace Box3D.Hybrid
                 DestroyNative();
                 Build();
             }
-            if (_segments == null) return;
+            if (_segments == null || !_segments[0].IsValid) return; // the world may be gone already
+
+            // The joints keep all segments in one island, so they fall asleep and wake together.
+            bool isAwake = _segments[0].IsAwake;
+            if (!isAwake && _isLineAtRest) return;
+            _isLineAtRest = !isAwake;
 
             // _segments.Length, not Segments: the serialized field can be edited during play,
             // but the built chain keeps its creation-time size.
