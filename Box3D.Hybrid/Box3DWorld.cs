@@ -42,6 +42,9 @@ namespace Box3D.Hybrid
         // so no all-bodies list is kept.
         private readonly List<Box3DBody> _kinematicBodies = new List<Box3DBody>();
 
+        // Bodies activated since the last step whose mass update waits for their shapes to attach.
+        private readonly List<Box3DBody> _outdatedMasses = new List<Box3DBody>();
+
         private World _world;
         private Body _anchor;
         private static Box3DWorld _instance;
@@ -142,6 +145,17 @@ namespace Box3D.Hybrid
             _kinematicBodies.Remove(body);
         }
 
+        internal void AddOutdatedMass(Box3DBody body) => _outdatedMasses.Add(body);
+
+        private void UpdateOutdatedMasses()
+        {
+            foreach (Box3DBody body in _outdatedMasses)
+            {
+                if (body) body.UpdateOutdatedMass();
+            }
+            _outdatedMasses.Clear();
+        }
+
         /// <summary>Refreshes component and rope collision filters from Unity's layers and matrix.
         /// Does nothing unless <see cref="SyncCollisionLayers"/> is enabled. Called before each
         /// automatic step; call explicitly before queries or manual stepping when an immediate
@@ -177,6 +191,7 @@ namespace Box3D.Hybrid
         private void FixedUpdate()
         {
             if (!SyncCollisionLayers) _hasSyncedCollisionLayers = false;
+            UpdateOutdatedMasses();
             if (Paused || !_world.IsValid) return;
 
             if (SyncCollisionLayers) SyncCollisionFilters();

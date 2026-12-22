@@ -34,6 +34,7 @@ namespace Box3D.Hybrid
         private Body _attachedBody; // the body this shape was created on (rebuilds recreate on it)
         private Body _ownBody; // only set when this shape has no Box3DBody and creates a static one
         private Box3DBody _owner; // the component whose body this is attached to (null for an orphan)
+        private bool _defersMassUpdate; // the body updates its mass once after its last shape attaches
 
         // Every live component shape by native id, so a query result or event (a ShapeId) maps back
         // to its component — see Box3DWorld.TryGetShape. Shape userData already carries the owner
@@ -131,6 +132,7 @@ namespace Box3D.Hybrid
         private void ReleaseCollision()
         {
             Registry.Remove(_shape.Id);
+            Box3DBody owner = _owner;
             _owner = null;
             if (_ownBody.IsValid)
             {
@@ -143,7 +145,9 @@ namespace Box3D.Hybrid
                 // GameObject destroyed while the body lives): remove the native shape so its
                 // collision doesn't linger, and re-derive the body's mass. During whole-body
                 // teardown the body's destroy already invalidated the id, so this no-ops there.
-                _shape.Destroy(updateBodyMass: true);
+                bool isBodyActive = !owner || owner.gameObject.activeInHierarchy;
+                if (!isBodyActive) owner.MarkMassOutdated();
+                _shape.Destroy(updateBodyMass: isBodyActive);
             }
             // Geometry (mesh/height-field) is user-owned memory independent of the world — free it
             // even when the world was destroyed first. ReleaseGeometry is idempotent, so the owning
@@ -162,6 +166,7 @@ namespace Box3D.Hybrid
             def.BaseMaterial.Restitution = Restitution;
             def.Filter.CategoryBits = 1UL << gameObject.layer;
             def.Filter.MaskBits = CollisionMaskForLayer(gameObject.layer);
+            def.UpdateBodyMass = !_defersMassUpdate;
             return def;
         }
 
@@ -193,9 +198,11 @@ namespace Box3D.Hybrid
         /// <paramref name="localRotation"/> place the shape relative to the body's frame (identity
         /// for a shape on the body's own GameObject); <paramref name="scale"/> is the shape
         /// GameObject's lossy scale, baked into the dimensions. <paramref name="owner"/> is the
-        /// Box3DBody component the body belongs to (null for an orphan shape's own static body).</summary>
+        /// Box3DBody component the body belongs to (null for an orphan shape's own static body).
+        /// With <paramref name="deferMassUpdate"/> the caller must apply the body's mass afterwards.</summary>
         internal void AttachTo(Body body, float3 localPosition, quaternion localRotation, float3 scale,
-            Box3DBody owner = null, IntPtr ownerData = default, bool enableHitEvents = false)
+            Box3DBody owner = null, IntPtr ownerData = default, bool enableHitEvents = false,
+            bool deferMassUpdate = false)
         {
             if (_shape.IsValid) return;
             _attachPosition = localPosition;
@@ -204,7 +211,15 @@ namespace Box3D.Hybrid
             _attachedBody = body;
             _owner = owner;
             if (!isActiveAndEnabled) return;
-            _shape = CreateShape(body, localPosition, localRotation, scale);
+            _defersMassUpdate = deferMassUpdate;
+            try
+            {
+                _shape = CreateShape(body, localPosition, localRotation, scale);
+            }
+            finally
+            {
+                _defersMassUpdate = false;
+            }
             if (!_shape.IsValid) return;
             Registry[_shape.Id] = this;
             _collisionWorldId = body.GetWorld();
