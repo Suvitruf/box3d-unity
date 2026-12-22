@@ -258,6 +258,10 @@ namespace Box3D
         /// shared pool caps at 1 MB) instead of allocating garbage for large blobs.</summary>
         private const int StreamChunk = 256 * 1024;
 
+        /// <summary>First allocation for streams that can't tell their length. It grows as data arrives,
+        /// so a corrupt size in the header can't reserve gigabytes.</summary>
+        private const int UnverifiedCapacity = 1024 * 1024;
+
         /// <summary>The blob starts with its format version (8 bytes) and total length (4 bytes).</summary>
         private const int HeaderSize = sizeof(ulong) + sizeof(int);
 
@@ -430,14 +434,25 @@ namespace Box3D
             ReadExactly(stream, header);
             int byteCount = BitConverter.ToInt32(header.Slice(sizeof(ulong)));
             if (byteCount < sizeof(b3CompoundData)) return default;
-            if (stream.CanSeek && stream.Length - stream.Position < byteCount - HeaderSize)
+            bool isLengthKnown = stream.CanSeek;
+            if (isLengthKnown && stream.Length - stream.Position < byteCount - HeaderSize)
                 throw new EndOfStreamException("the stream is shorter than the compound it declares");
-            byte* bytes = (byte*)UnsafeUtility.Malloc(byteCount, Alignment, Allocator.Persistent);
-            var blob = new Span<byte>(bytes, byteCount);
-            header.CopyTo(blob);
+            int capacity = isLengthKnown ? byteCount : math.min(byteCount, UnverifiedCapacity);
+            byte* bytes = (byte*)UnsafeUtility.Malloc(capacity, Alignment, Allocator.Persistent);
+            header.CopyTo(new Span<byte>(bytes, capacity));
             try
             {
-                ReadExactly(stream, blob.Slice(HeaderSize));
+                ReadExactly(stream, new Span<byte>(bytes + HeaderSize, capacity - HeaderSize));
+                while (capacity < byteCount)
+                {
+                    int grown = (int)math.min((long)byteCount, (long)capacity * 2);
+                    byte* larger = (byte*)UnsafeUtility.Malloc(grown, Alignment, Allocator.Persistent);
+                    UnsafeUtility.MemCpy(larger, bytes, capacity);
+                    UnsafeUtility.Free(bytes, Allocator.Persistent);
+                    bytes = larger;
+                    ReadExactly(stream, new Span<byte>(bytes + capacity, grown - capacity));
+                    capacity = grown;
+                }
             }
             catch
             {
