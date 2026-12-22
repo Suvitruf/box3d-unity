@@ -176,6 +176,33 @@ namespace Box3D
             }
         }
 
+        /// <summary>Number of grid heights: countX × countZ (0 when not created).</summary>
+        public unsafe int HeightCount
+        {
+            get
+            {
+                if (Data == IntPtr.Zero) return 0;
+                var data = (b3HeightFieldData*)Data;
+                return data->columnCount * data->rowCount;
+            }
+        }
+
+        /// <summary>Reads back the grid heights (row-major, before the y scale) as collision sees
+        /// them: quantized to 16 bits over the min/max range the field was created with.</summary>
+        public unsafe void CopyHeights(Span<float> destination)
+        {
+            if (Data == IntPtr.Zero) throw new InvalidOperationException("HeightField is not created (default or already destroyed)");
+            int count = HeightCount;
+            if (destination.Length < count)
+                throw new ArgumentException($"destination holds {destination.Length} heights, the field has {count}", nameof(destination));
+            var data = (b3HeightFieldData*)Data;
+            var heights = (ushort*)((byte*)data + data->heightsOffset);
+            for (int i = 0; i < count; i++)
+            {
+                destination[i] = data->minHeight + data->heightScale * heights[i];
+            }
+        }
+
         /// <summary>Engine-generated flat grid height field.</summary>
         public static unsafe HeightField CreateGrid(int rowCount, int columnCount, float3 scale, bool makeHoles = false)
         {
