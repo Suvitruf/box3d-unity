@@ -72,7 +72,7 @@ namespace Box3D.Tests
 
         private static void Despawn(GameObject go)
         {
-            if (go) Object.DestroyImmediate(go); // running components get OnDisable/OnDestroy as in play mode
+            TestObjects.Destroy(go); // running components get OnDisable/OnDestroy as in play mode
         }
 
         [Test]

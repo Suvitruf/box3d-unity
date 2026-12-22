@@ -51,7 +51,7 @@ namespace Box3D.Tests
                 first.Destroy();
                 a.Dispose();
                 // Disposing geometry must not depend on the source component still being alive.
-                Object.DestroyImmediate(go);
+                TestObjects.Destroy(go);
                 Assert.IsTrue(b.Shape.IsValid);
                 second.CastRayClosest(new float3(0.5f, 2f, 0.5f), new float3(0f, -4f, 0f), QueryFilter.Default, out RayResult hit);
                 Assert.IsTrue(hit.Hit);
@@ -64,7 +64,7 @@ namespace Box3D.Tests
                 second.Destroy();
                 a?.Dispose();
                 b?.Dispose();
-                if (go) Object.DestroyImmediate(go);
+                TestObjects.Destroy(go);
                 if (mesh) Object.DestroyImmediate(mesh);
                 if (data) Object.DestroyImmediate(data);
             }
