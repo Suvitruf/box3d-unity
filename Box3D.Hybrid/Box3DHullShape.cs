@@ -13,13 +13,20 @@ namespace Box3D.Hybrid
         [SerializeField, Tooltip("Mesh whose vertices define the convex hull. Must be Read/Write enabled.")]
         private Mesh Mesh;
 
-        [SerializeField, Range(4, 64), Tooltip("Maximum hull vertices kept from the mesh.")]
+        [SerializeField, Range(4, 64), Tooltip("Maximum hull vertices kept from the mesh. Round meshes are limited to 44 by the engine.")]
         private int MaxVertices = 64;
+
+        // The engine rejects hulls with 255 or more half-edges. A hull made only of triangles has
+        // 6V - 12 of them, so 44 vertices always fit; flat-sided hulls can keep more.
+        private const int SafeMaxVertices = 44;
+
+        private bool _exceedsHullLimit; // remembered so rebuilds don't retry a size that failed
 
         /// <summary>Sets the source mesh. Must be set before the body creates the shape (Awake).</summary>
         public void SetMesh(Mesh mesh)
         {
             Mesh = mesh;
+            _exceedsHullLimit = false;
         }
 
         protected override Shape CreateShape(Body body, float3 localPosition, quaternion localRotation, float3 scale)
@@ -44,10 +51,33 @@ namespace Box3D.Hybrid
                 points[i] = localPosition + math.mul(localRotation, ((float3)vertices[i] + LocalCenter) * scale);
             }
 
-            Hull hull = Hull.Create(points, MaxVertices);
-            Shape shape = body.CreateHullShape(BuildDef(), hull);
-            hull.Destroy(); // cloned into the world — safe to free immediately
+            Shape shape = CreateHullShape(body, points);
+            if (!shape.IsValid)
+            {
+                Debug.LogError($"[Box3D] {name}: no convex hull could be built from mesh '{Mesh.name}' " +
+                               "(flat or degenerate geometry?).", this);
+            }
             return shape;
+        }
+
+        private Shape CreateHullShape(Body body, float3[] points)
+        {
+            Hull hull = Hull.Create(points, _exceedsHullLimit ? math.min(MaxVertices, SafeMaxVertices) : MaxVertices);
+            if (!hull.IsCreated && !_exceedsHullLimit && MaxVertices > SafeMaxVertices)
+            {
+                hull = Hull.Create(points, SafeMaxVertices);
+                _exceedsHullLimit = hull.IsCreated;
+            }
+            if (!hull.IsCreated) return default;
+
+            try
+            {
+                return body.CreateHullShape(BuildDef(), hull);
+            }
+            finally
+            {
+                hull.Destroy(); // cloned into the world — safe to free immediately
+            }
         }
 
         // Convex recompute from the dented vertices. Hulls bridge over craters, so this only
@@ -62,12 +92,7 @@ namespace Box3D.Hybrid
                 points[i] = AttachedPosition + math.mul(AttachedRotation, ((float3)vertices[i] + LocalCenter) * AttachedScale);
             }
 
-            Hull hull = Hull.Create(points, MaxVertices);
-            if (!hull.IsCreated) return default; // degenerate point cloud — keep the old hull
-
-            Shape shape = AttachedNativeBody.CreateHullShape(BuildDef(), hull);
-            hull.Destroy();
-            return shape;
+            return CreateHullShape(AttachedNativeBody, points); // invalid when degenerate — the old hull stays
         }
 
         private void OnDrawGizmosSelected()

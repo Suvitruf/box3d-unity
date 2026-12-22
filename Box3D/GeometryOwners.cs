@@ -29,7 +29,9 @@ namespace Box3D
 
         public bool IsCreated => Data != IntPtr.Zero;
 
-        /// <summary>Builds a convex hull enclosing the given points (at most maxVertices kept).</summary>
+        /// <summary>Builds a convex hull enclosing the given points (at most maxVertices kept). Check
+        /// <see cref="IsCreated"/>: the engine rejects degenerate points and hulls with 255 or more
+        /// half-edges. Round point clouds hit that limit above 44 vertices.</summary>
         public static unsafe Hull Create(ReadOnlySpan<float3> points, int maxVertices = 64)
         {
             if (points.Length < 4) throw new ArgumentException("a hull needs at least 4 points", nameof(points));
