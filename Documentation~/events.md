@@ -126,6 +126,10 @@ Available on `Contact.GetData()` (a single tracked contact), `Body.GetContacts()
 *speculative* points that are near but separated (positive `Separation`) — filter on
 `Separation <= 0` if you only want ones in contact.
 
+When you poll every step, pass a list you keep: `body.GetContacts(contacts)` overwrites it and reuses
+its manifold arrays, so a stable set of contacts allocates nothing. The next call changes those
+arrays, so copy anything you want to keep longer.
+
 What each field is good for:
 
 | Field | Use |

@@ -1,4 +1,6 @@
 using System;
+using System.Buffers;
+using System.Collections.Generic;
 
 namespace Box3D
 {
@@ -85,6 +87,34 @@ namespace Box3D
                 result[i] = ContactData.FromNative(buffer[i]);
             }
             return result;
+        }
+
+        /// <summary>Snapshots the contacts like <see cref="GetContacts()"/>, but into a list you keep:
+        /// it is overwritten, its <see cref="ContactData.Manifolds"/> arrays are reused, and a stable set
+        /// of contacts costs no allocations. Contacts taken from the list change on the next call, so
+        /// copy what you need to keep. Returns the number of contacts.</summary>
+        public unsafe int GetContacts(List<ContactData> results)
+        {
+            if (results == null) throw new ArgumentNullException(nameof(results));
+
+            const int StackCapacity = 32;
+            int capacity = UnsafeBindings.b3Shape_GetContactCapacity(Id);
+            b3ContactData[] rented = null;
+            Span<b3ContactData> buffer = capacity <= StackCapacity
+                ? stackalloc b3ContactData[StackCapacity]
+                : rented = ArrayPool<b3ContactData>.Shared.Rent(capacity);
+            int count = 0;
+            if (capacity > 0)
+            {
+                fixed (b3ContactData* p = buffer)
+                {
+                    count = UnsafeBindings.b3Shape_GetContactData(Id, p, capacity);
+                }
+            }
+
+            ContactData.Fill(results, buffer.Slice(0, count));
+            if (rented != null) ArrayPool<b3ContactData>.Shared.Return(rented);
+            return count;
         }
 
         public bool Equals(Shape other)
