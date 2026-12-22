@@ -220,7 +220,8 @@ Scene-authorable force fields — select one to see its gizmos:
 - **`Box3DWind`** — a box volume that pushes every dynamic body inside along the object's forward
   (+Z) axis each step; rotate the object to aim it. **Strength** is newtons (negative blows
   backward); **Ignore Mass** applies it as acceleration so light and heavy bodies drift equally;
-  **Gust Amplitude** / **Gust Frequency** add Perlin-noise gusting. Gizmos show the zone and a grid
+  **Gust Amplitude** / **Gust Frequency** add Perlin-noise gusting. With gusts off, a body at rest in
+  the wind may sleep; any change of the wind wakes it, while gusts keep bodies awake. Gizmos show the zone and a grid
   of arrows whose length follows the live gust strength in play mode.
 - **`Box3DExplosion`** — a radial impulse burst (native `World.Explode`) at the object's position:
   full **Impulse Per Area** inside **Radius**, fading to zero over **Falloff** beyond it. Trigger
@@ -276,6 +277,10 @@ static collision, so the rope hangs over geometry exactly as it will in play mod
 Rendering goes through the rope's LineRenderer (style its material/width freely); the simulation
 drives its points every frame.
 
+Disabling the rope or its GameObject removes its collision. A dynamic rope resumes with the drape it
+had; if either end moved in the meantime, it is rebuilt taut between the new ends. A baked rope is
+rebuilt from the current Transform.
+
 ## Tooling components
 
 Drop-in components for diagnostics — all optional, none needed to simulate:
@@ -300,6 +305,9 @@ with naturally resting objects.
 
 - Mesh shapes are static-only (use a hull shape for dynamic concave-ish objects). Hull and mesh
   shapes read mesh vertices at runtime, so the mesh asset must have **Read/Write enabled**.
+- Mesh shapes with the same mesh content, scale, Center and placement on their body share one copy of the
+  collision geometry. A disabled mesh shape keeps it, so pooled objects re-enable quickly; destroying
+  the shape releases it.
 
 For anything beyond this, drop to the code API ([getting started](getting-started.md)) — the
 components and the API share the same world and interoperate (`Box3DBody.Body`, `Box3DShape.Shape`,

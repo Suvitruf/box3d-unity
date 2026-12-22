@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Unity.Collections;
 using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -326,22 +327,25 @@ namespace Box3D.Hybrid
             var terrains = new List<Box3DTerrainShape>();
             foreach (Box3DTerrainShape t in _terrainSlots.Keys)
             {
-                if (t && t.SampledHeights != null) terrains.Add(t);
+                if (t && t.HasLiveField) terrains.Add(t);
             }
             if (added) terrains.Add(added);
             _terrainSlots.Clear();
 
             int total = 0;
-            foreach (Box3DTerrainShape t in terrains) total += t.SampledHeights.Length;
+            foreach (Box3DTerrainShape t in terrains) total += t.SampleCount;
             BindTerrainHeights(math.max(1, total)); // compute buffers can't be empty — keep a dummy slot
+            if (total == 0) return;
 
+            using var heights = new NativeArray<float>(total, Allocator.TempJob, NativeArrayOptions.UninitializedMemory);
             int cursor = 0;
             foreach (Box3DTerrainShape t in terrains)
             {
                 _terrainSlots[t] = cursor;
-                _terrainHeights.SetData(t.SampledHeights, 0, cursor, t.SampledHeights.Length);
-                cursor += t.SampledHeights.Length;
+                t.CopyHeights(heights.AsSpan().Slice(cursor));
+                cursor += t.SampleCount;
             }
+            _terrainHeights.SetData(heights);
         }
 
         // Cheap per-step sweep (the slot count is tiny): when a tracked terrain has died, repack
@@ -352,7 +356,7 @@ namespace Box3D.Hybrid
             bool anyDead = false;
             foreach (Box3DTerrainShape t in _terrainSlots.Keys)
             {
-                if (!t || t.SampledHeights == null) { anyDead = true; break; }
+                if (!t || !t.HasLiveField) { anyDead = true; break; }
             }
             if (anyDead) RepackTerrainHeights(null);
         }

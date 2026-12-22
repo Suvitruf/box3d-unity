@@ -29,7 +29,9 @@ namespace Box3D
 
         public bool IsCreated => Data != IntPtr.Zero;
 
-        /// <summary>Builds a convex hull enclosing the given points (at most maxVertices kept).</summary>
+        /// <summary>Builds a convex hull enclosing the given points (at most maxVertices kept). Check
+        /// <see cref="IsCreated"/>: the engine rejects degenerate points and hulls with 255 or more
+        /// half-edges. Round point clouds hit that limit above 44 vertices.</summary>
         public static unsafe Hull Create(ReadOnlySpan<float3> points, int maxVertices = 64)
         {
             if (points.Length < 4) throw new ArgumentException("a hull needs at least 4 points", nameof(points));
@@ -174,6 +176,33 @@ namespace Box3D
             }
         }
 
+        /// <summary>Number of grid heights: countX × countZ (0 when not created).</summary>
+        public unsafe int HeightCount
+        {
+            get
+            {
+                if (Data == IntPtr.Zero) return 0;
+                var data = (b3HeightFieldData*)Data;
+                return data->columnCount * data->rowCount;
+            }
+        }
+
+        /// <summary>Reads back the grid heights (row-major, before the y scale) as collision sees
+        /// them: quantized to 16 bits over the min/max range the field was created with.</summary>
+        public unsafe void CopyHeights(Span<float> destination)
+        {
+            if (Data == IntPtr.Zero) throw new InvalidOperationException("HeightField is not created (default or already destroyed)");
+            int count = HeightCount;
+            if (destination.Length < count)
+                throw new ArgumentException($"destination holds {destination.Length} heights, the field has {count}", nameof(destination));
+            var data = (b3HeightFieldData*)Data;
+            var heights = (ushort*)((byte*)data + data->heightsOffset);
+            for (int i = 0; i < count; i++)
+            {
+                destination[i] = data->minHeight + data->heightScale * heights[i];
+            }
+        }
+
         /// <summary>Engine-generated flat grid height field.</summary>
         public static unsafe HeightField CreateGrid(int rowCount, int columnCount, float3 scale, bool makeHoles = false)
         {
@@ -255,6 +284,10 @@ namespace Box3D
         /// Stream stages each call through an ArrayPool buffer; chunks this size stay pooled (the
         /// shared pool caps at 1 MB) instead of allocating garbage for large blobs.</summary>
         private const int StreamChunk = 256 * 1024;
+
+        /// <summary>First allocation for streams that can't tell their length. It grows as data arrives,
+        /// so a corrupt size in the header can't reserve gigabytes.</summary>
+        private const int UnverifiedCapacity = 1024 * 1024;
 
         /// <summary>The blob starts with its format version (8 bytes) and total length (4 bytes).</summary>
         private const int HeaderSize = sizeof(ulong) + sizeof(int);
@@ -428,14 +461,25 @@ namespace Box3D
             ReadExactly(stream, header);
             int byteCount = BitConverter.ToInt32(header.Slice(sizeof(ulong)));
             if (byteCount < sizeof(b3CompoundData)) return default;
-            if (stream.CanSeek && stream.Length - stream.Position < byteCount - HeaderSize)
+            bool isLengthKnown = stream.CanSeek;
+            if (isLengthKnown && stream.Length - stream.Position < byteCount - HeaderSize)
                 throw new EndOfStreamException("the stream is shorter than the compound it declares");
-            byte* bytes = (byte*)UnsafeUtility.Malloc(byteCount, Alignment, Allocator.Persistent);
-            var blob = new Span<byte>(bytes, byteCount);
-            header.CopyTo(blob);
+            int capacity = isLengthKnown ? byteCount : math.min(byteCount, UnverifiedCapacity);
+            byte* bytes = (byte*)UnsafeUtility.Malloc(capacity, Alignment, Allocator.Persistent);
+            header.CopyTo(new Span<byte>(bytes, capacity));
             try
             {
-                ReadExactly(stream, blob.Slice(HeaderSize));
+                ReadExactly(stream, new Span<byte>(bytes + HeaderSize, capacity - HeaderSize));
+                while (capacity < byteCount)
+                {
+                    int grown = (int)math.min((long)byteCount, (long)capacity * 2);
+                    byte* larger = (byte*)UnsafeUtility.Malloc(grown, Alignment, Allocator.Persistent);
+                    UnsafeUtility.MemCpy(larger, bytes, capacity);
+                    UnsafeUtility.Free(bytes, Allocator.Persistent);
+                    bytes = larger;
+                    ReadExactly(stream, new Span<byte>(bytes + capacity, grown - capacity));
+                    capacity = grown;
+                }
             }
             catch
             {

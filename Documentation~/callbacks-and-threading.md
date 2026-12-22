@@ -42,7 +42,8 @@ thread would crash the player).
 
 One limitation inherited from the native API: the friction/restitution mixers receive no world
 context, so the wrapper keeps a single **global** managed mixer of each kind — the last
-registration wins across all worlds. Filter and pre-solve callbacks are properly per-world.
+registration wins across all worlds that set one. Passing `null` restores the default for that world
+and leaves a mixer registered by another world in place. Filter and pre-solve callbacks are properly per-world.
 
 ## Logging and asserts
 

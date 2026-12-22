@@ -47,8 +47,8 @@ namespace Box3D.Tests
             finally
             {
                 if (inspector) Object.DestroyImmediate(inspector);
-                Object.DestroyImmediate(a);
-                Object.DestroyImmediate(b);
+                TestObjects.Destroy(a);
+                TestObjects.Destroy(b);
             }
         }
     }

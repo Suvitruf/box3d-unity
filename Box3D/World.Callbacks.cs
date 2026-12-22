@@ -132,22 +132,28 @@ namespace Box3D
 
         /// <summary>Registers a friction mixing function (default: sqrt(a·b)). GLOBAL managed
         /// callback — the native API passes no context, so the last registered mixer serves every
-        /// world. Pass null to restore the engine default.</summary>
+        /// world that set one. Pass null to restore the engine default for this world.</summary>
         public void SetFrictionCallback(MaterialMixCallback callback)
         {
-            _frictionMix = callback;
-            _frictionMixOwner = Id;
+            SetGlobalMix(callback, ref _frictionMix, ref _frictionMixOwner);
             UnsafeBindings.b3World_SetFrictionCallback(Id, callback != null ? FrictionPtr : IntPtr.Zero);
         }
 
         /// <summary>Registers a restitution mixing function (default: max(a, b)). GLOBAL managed
         /// callback — the native API passes no context, so the last registered mixer serves every
-        /// world. Pass null to restore the engine default.</summary>
+        /// world that set one. Pass null to restore the engine default for this world.</summary>
         public void SetRestitutionCallback(MaterialMixCallback callback)
         {
-            _restitutionMix = callback;
-            _restitutionMixOwner = Id;
+            SetGlobalMix(callback, ref _restitutionMix, ref _restitutionMixOwner);
             UnsafeBindings.b3World_SetRestitutionCallback(Id, callback != null ? RestitutionPtr : IntPtr.Zero);
+        }
+
+        // Null only clears a mixer this world registered: another world may still be using it.
+        private void SetGlobalMix(MaterialMixCallback callback, ref MaterialMixCallback mix, ref WorldId owner)
+        {
+            if (callback == null && !owner.Equals(Id)) return;
+            mix = callback;
+            owner = Id;
         }
 
         internal void ClearCallbackSlots()

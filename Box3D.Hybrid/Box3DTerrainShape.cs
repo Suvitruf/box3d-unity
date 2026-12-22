@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Unity.Mathematics;
 using UnityEngine;
@@ -34,7 +35,6 @@ namespace Box3D.Hybrid
         private static readonly Dictionary<ShapeId, Box3DTerrainShape> Registry =
             new Dictionary<ShapeId, Box3DTerrainShape>();
 
-        private float[] _heights;   // normalized [0, 1] samples, row-major z * SampleCountX + x
         private int _countX;
         private int _countZ;
         private float3 _fieldScale;
@@ -45,14 +45,16 @@ namespace Box3D.Hybrid
         /// for fields that were created straight through the API.</summary>
         internal static bool TryGetLiveField(ShapeId id, out Box3DTerrainShape terrain)
         {
-            if (Registry.TryGetValue(id, out terrain) && terrain && terrain._heights != null) return true;
+            if (Registry.TryGetValue(id, out terrain) && terrain && terrain.HasLiveField) return true;
             terrain = null;
             return false;
         }
 
-        /// <summary>The collision height grid (normalized [0, 1], row-major z * SampleCountX + x),
-        /// as sampled from the terrain — stride and holes applied. Null until the shape exists.</summary>
-        internal float[] SampledHeights => _heights;
+        /// <summary>True while the collision height grid exists.</summary>
+        internal bool HasLiveField => _field.IsCreated;
+
+        /// <summary>Total grid heights, 0 until the shape exists.</summary>
+        internal int SampleCount => _field.HeightCount;
 
         internal int SampleCountX => _countX;
         internal int SampleCountZ => _countZ;
@@ -63,6 +65,10 @@ namespace Box3D.Hybrid
 
         /// <summary>World corner the grid spans +X/+Z from (the body origin).</summary>
         internal float3 FieldOrigin => _fieldOrigin;
+
+        /// <summary>Copies the collision height grid (normalized [0, 1], row-major z * SampleCountX + x)
+        /// out of the native field, stride applied. Holes are not marked in it.</summary>
+        internal void CopyHeights(Span<float> destination) => _field.CopyHeights(destination);
 
         /// <summary>Sets the source terrain. Must be set before the body creates the shape (Awake).</summary>
         public void SetTerrain(Terrain terrain)
@@ -116,26 +122,16 @@ namespace Box3D.Hybrid
             // Unity heights come normalized [z, x] with x fastest — exactly box3d's
             // z * countX + x order. Kept normalized; data.size.y rides in scale.y, so the
             // 16-bit quantization spans the terrain's own height range.
-            float[,] raw = data.GetHeights(0, 0, res, res);
-            var heights = new float[nx * nz];
-            for (int z = 0; z < nz; z++)
-            {
-                int rz = z * stride;
-                for (int x = 0; x < nx; x++)
-                {
-                    heights[z * nx + x] = raw[rz, x * stride];
-                }
-            }
+            float[,] heights = data.GetHeights(0, 0, res, res);
+            if (stride > 1) heights = Downsample(heights, nx, nz, stride);
 
             float3 fieldScale = new float3(
                 data.size.x / (nx - 1),
                 data.size.y,
                 data.size.z / (nz - 1));
 
-            field = HeightField.Create(heights, nx, nz, fieldScale,
-                globalMinimumHeight: 0f, globalMaximumHeight: 1f,
-                clockwiseWinding: false, // counter-clockwise = upward-facing surface
-                materialIndices: ApplyHoles ? BuildHoleQuads(data, nx, nz, stride) : null);
+            field = CreateField(heights, nx, nz, fieldScale,
+                ApplyHoles ? BuildHoleQuads(data, nx, nz, stride) : null);
             if (!field.IsCreated) return default;
             Shape shape;
             try
@@ -154,7 +150,6 @@ namespace Box3D.Hybrid
             }
             if (register)
             {
-                _heights = heights;
                 _countX = nx;
                 _countZ = nz;
                 _fieldScale = fieldScale;
@@ -163,6 +158,30 @@ namespace Box3D.Hybrid
                 Registry[_registeredId] = this;
             }
             return shape;
+        }
+
+        private static float[,] Downsample(float[,] heights, int nx, int nz, int stride)
+        {
+            var coarse = new float[nz, nx];
+            for (int z = 0; z < nz; z++)
+            {
+                for (int x = 0; x < nx; x++)
+                {
+                    coarse[z, x] = heights[z * stride, x * stride];
+                }
+            }
+            return coarse;
+        }
+
+        private static unsafe HeightField CreateField(float[,] heights, int nx, int nz, float3 scale, byte[] holes)
+        {
+            fixed (float* first = heights)
+            {
+                return HeightField.Create(new ReadOnlySpan<float>(first, heights.Length), nx, nz, scale,
+                    globalMinimumHeight: 0f, globalMaximumHeight: 1f,
+                    clockwiseWinding: false, // counter-clockwise = upward-facing surface
+                    materialIndices: holes);
+            }
         }
 
         // Per-quad material indices carving painted holes, or null when the terrain has none.
@@ -200,7 +219,6 @@ namespace Box3D.Hybrid
         {
             Registry.Remove(_registeredId);
             _registeredId = default;
-            _heights = null;
             if (_field.IsCreated) _field.Destroy();
             _field = default; // idempotent: both the shape and its Box3DBody may call this
         }

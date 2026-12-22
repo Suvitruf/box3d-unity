@@ -28,6 +28,7 @@ namespace Box3D
         public bool ArePreSolveEventsEnabled() => UnsafeBindings.b3Shape_ArePreSolveEventsEnabled(Id);
         public void EnableHitEvents(bool flag) => UnsafeBindings.b3Shape_EnableHitEvents(Id, flag);
         public bool AreHitEventsEnabled() => UnsafeBindings.b3Shape_AreHitEventsEnabled(Id);
+        public WorldCastOutput RayCast(B3Pos origin, Unity.Mathematics.float3 translation) => UnsafeBindings.b3Shape_RayCast(Id, origin, translation);
         public Sphere GetSphere() => UnsafeBindings.b3Shape_GetSphere(Id);
         public Capsule GetCapsule() => UnsafeBindings.b3Shape_GetCapsule(Id);
         public int GetContactCapacity() => UnsafeBindings.b3Shape_GetContactCapacity(Id);

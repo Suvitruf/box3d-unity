@@ -46,6 +46,10 @@ namespace Box3D.Hybrid
         // A handle to this component lives in the native body's userData, so a body-move event
         // dereferences straight back here — no managed-side lookup list.
         private GCHandle _handle;
+        // A mass update walks every shape on the body. Activating a compound attaches its shapes one
+        // by one from their OnEnable, so the update waits for the last of them.
+        private int _activatingShapes;
+        private bool _isMassOutdated;
 
         /// <summary>The underlying Box3D body (valid between Awake and OnDestroy).</summary>
         public Body Body => _body;
@@ -122,6 +126,8 @@ namespace Box3D.Hybrid
             GatherHitReceivers(transform, receivers, isRoot: true);
             _hitReceivers = receivers.ToArray();
 
+            // Covers shapes that enabled before this body existed; the others attach from their OnEnable.
+            _activatingShapes = _shapes.Length;
             foreach (Box3DShape shape in _shapes)
             {
                 AttachShape(shape);
@@ -134,11 +140,59 @@ namespace Box3D.Hybrid
         internal void AttachShape(Box3DShape shape)
         {
             if (!_body.IsValid) return; // the shape may enable before its owner's Awake
+            bool defersMassUpdate = _activatingShapes > 0;
+            if (defersMassUpdate)
+            {
+                _activatingShapes--;
+                _isMassOutdated = true;
+            }
+            try
+            {
+                AttachShape(shape, defersMassUpdate);
+            }
+            finally
+            {
+                if (_activatingShapes == 0) UpdateOutdatedMass();
+            }
+        }
+
+        private void AttachShape(Box3DShape shape, bool defersMassUpdate)
+        {
             Transform shapeTransform = shape.transform;
             float3 localPosition = ToBodyLocal(transform, shapeTransform.position);
             quaternion localRotation = math.mul(math.inverse((quaternion)transform.rotation), shapeTransform.rotation);
             shape.AttachTo(_body, localPosition, localRotation, shapeTransform.lossyScale,
-                this, GCHandle.ToIntPtr(_handle), WantsHits);
+                this, GCHandle.ToIntPtr(_handle), WantsHits, defersMassUpdate);
+        }
+
+        /// <summary>Called by a shape removed while this body is inactive: the mass is only needed
+        /// again once the body activates.</summary>
+        internal void MarkMassOutdated() => _isMassOutdated = true;
+
+        /// <summary>Applies a postponed mass update. The world calls it before each step in case a
+        /// shape that was about to attach never did (disabled by another component's Awake).</summary>
+        internal void UpdateOutdatedMass()
+        {
+            _activatingShapes = 0;
+            if (!_isMassOutdated) return;
+            _isMassOutdated = false;
+            if (_body.IsValid) _body.ApplyMassFromShapes();
+        }
+
+        // During activation Unity enables components one by one: those still waiting for OnEnable
+        // are switched on but don't report isActiveAndEnabled yet.
+        private void PostponeMassUpdate()
+        {
+            _activatingShapes = 0;
+            foreach (Box3DShape shape in _shapes)
+            {
+                if (shape && shape.enabled && shape.gameObject.activeInHierarchy && !shape.isActiveAndEnabled)
+                {
+                    _activatingShapes++;
+                }
+            }
+            if (_activatingShapes > 0) _world.AddOutdatedMass(this);
+            else UpdateOutdatedMass();
         }
 
         private void OnEnable()
@@ -147,6 +201,7 @@ namespace Box3D.Hybrid
             _body.SetTransform(transform.position, transform.rotation);
             _body.Enable();
             transform.hasChanged = false;
+            PostponeMassUpdate();
         }
 
         private void OnDisable()
@@ -216,7 +271,15 @@ namespace Box3D.Hybrid
             foreach (IBox3DHitReceiver receiver in _hitReceivers)
             {
                 if (receiver is Behaviour behaviour && (!behaviour || !behaviour.isActiveAndEnabled)) continue;
-                receiver.OnBox3DHit(hit);
+                try
+                {
+                    receiver.OnBox3DHit(hit);
+                }
+                catch (Exception exception)
+                {
+                    // One faulty receiver must not cost the others their hits.
+                    Debug.LogException(exception, receiver as UnityEngine.Object);
+                }
             }
         }
 

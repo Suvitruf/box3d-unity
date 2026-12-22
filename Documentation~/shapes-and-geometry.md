@@ -31,6 +31,11 @@ hull.Destroy();                                       // safe immediately: hulls
 // Generators: Hull.CreateCylinder / CreateCone / CreateRock
 ```
 
+The engine rejects hulls with 255 or more half-edges, and `Hull.Create` then returns a hull whose
+`IsCreated` is false. Boxy and cylindrical shapes fit well within 64 vertices, but round point clouds
+(spheres, rocks) hit the limit above 44: pass `maxVertices: 44` for those. `Box3DHullShape` falls back
+to 44 by itself.
+
 ## Triangle meshes (level geometry)
 
 ```csharp

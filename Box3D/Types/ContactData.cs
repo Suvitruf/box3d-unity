@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Unity.Mathematics;
 
@@ -119,10 +120,15 @@ namespace Box3D
         // Copies the transient native manifold pointer into managed memory immediately (the pointer
         // must not outlive this call). Manifold/ManifoldPoint are layout-identical to their native
         // mirrors, so each manifold is a plain value copy.
-        internal static unsafe ContactData FromNative(in b3ContactData native)
+        // An array of the right size passed as reusable is overwritten instead of allocating a new one.
+        internal static unsafe ContactData FromNative(in b3ContactData native, Manifold[] reusable = null)
         {
             int count = native.manifoldCount;
-            Manifold[] manifolds = count > 0 ? new Manifold[count] : Array.Empty<Manifold>();
+            Manifold[] manifolds = reusable;
+            if (manifolds == null || manifolds.Length != count)
+            {
+                manifolds = count > 0 ? new Manifold[count] : Array.Empty<Manifold>();
+            }
             for (int i = 0; i < count; i++)
             {
                 manifolds[i] = *(Manifold*)(native.manifolds + i);
@@ -134,6 +140,17 @@ namespace Box3D
                 ShapeB = new Shape { Id = native.shapeIdB },
                 Manifolds = manifolds,
             };
+        }
+
+        // Replaces the list's content, reusing the manifold arrays it already holds.
+        internal static void Fill(List<ContactData> results, ReadOnlySpan<b3ContactData> contacts)
+        {
+            for (int i = 0; i < contacts.Length; i++)
+            {
+                if (i < results.Count) results[i] = FromNative(contacts[i], results[i].Manifolds);
+                else results.Add(FromNative(contacts[i]));
+            }
+            if (results.Count > contacts.Length) results.RemoveRange(contacts.Length, results.Count - contacts.Length);
         }
     }
 }

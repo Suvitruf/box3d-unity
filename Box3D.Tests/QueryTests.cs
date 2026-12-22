@@ -60,6 +60,11 @@ namespace Box3D.Tests
                 Assert.IsTrue(hit.Hit);
                 Assert.AreEqual(bodyDef.Position.x - 1, hit.Point.x);
                 Assert.AreEqual(0.25f, hit.Fraction);
+
+                WorldCastOutput wrapped = shape.RayCast(origin, new float3(8f, 0f, 0f));
+                Assert.IsTrue(wrapped.Hit);
+                Assert.AreEqual(hit.Point.x, wrapped.Point.x);
+                Assert.IsFalse(shape.RayCast(origin, new float3(1f, 0f, 0f)).Hit);
             }
             finally
             {

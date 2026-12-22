@@ -29,6 +29,8 @@ namespace Box3D.Hybrid
         [SerializeField, Range(10, 28)]
         private int FontSize = 14;
 
+        private const float RefreshInterval = 0.2f; // seconds; faster is unreadable and allocates every frame
+
         private Box3DWorld _world;
         private bool _worldSearched;
         private Profile _profile;
@@ -37,10 +39,13 @@ namespace Box3D.Hybrid
         private float _stepMs;
         private float _fps;
         private GUIStyle _style;
+        private Font _font;
         private Texture2D _backdrop;
-        // Built once per frame here; OnGUI runs (at least) twice per frame and would otherwise
+        private float _nextRefresh;
+        // Built in LateUpdate; OnGUI runs (at least) twice per frame and would otherwise
         // rebuild the string and a GUIContent per pass.
         private readonly GUIContent _content = new GUIContent();
+        private readonly System.Text.StringBuilder _text = new System.Text.StringBuilder(512);
 
         private void LateUpdate()
         {
@@ -57,14 +62,16 @@ namespace Box3D.Hybrid
             if (!world.IsValid) return;
 
             _profile = world.GetProfile();
-            _counters = world.GetCounters();
-            _awakeBodies = world.GetAwakeBodyCount();
 
             // Smooth the noisy per-step values so they're readable.
             _stepMs = Mathf.Lerp(_stepMs, _profile.Step, 0.1f);
             _fps = Mathf.Lerp(_fps, 1f / Mathf.Max(Time.unscaledDeltaTime, 1e-5f), 0.1f);
 
-            if (Visible) _content.text = BuildText();
+            if (!Visible || Time.unscaledTime < _nextRefresh) return;
+            _nextRefresh = Time.unscaledTime + RefreshInterval;
+            _counters = world.GetCounters();
+            _awakeBodies = world.GetAwakeBodyCount();
+            _content.text = BuildText();
         }
 
         /// <summary>Toggles the overlay — bind it to a key from your own input handling.</summary>
@@ -87,7 +94,7 @@ namespace Box3D.Hybrid
 
         private string BuildText()
         {
-            var sb = new System.Text.StringBuilder(512);
+            System.Text.StringBuilder sb = _text.Clear();
             sb.Append($"<b>box3d</b>  {_fps:F0} FPS   <b>step {_stepMs:F2} ms</b>\n");
             sb.Append($"awake {_awakeBodies}/{_counters.BodyCount} bodies\n");
 
@@ -127,6 +134,11 @@ namespace Box3D.Hybrid
             return $"{bytes} B";
         }
 
+        private void OnDestroy()
+        {
+            if (_font) Destroy(_font);
+        }
+
         private void EnsureStyle()
         {
             if (_style == null)
@@ -139,7 +151,8 @@ namespace Box3D.Hybrid
                     normal = { textColor = Color.white },
                 };
                 // Monospace so the columns line up.
-                _style.font = Font.CreateDynamicFontFromOSFont(new[] { "Consolas", "Menlo", "Courier New", "monospace" }, FontSize);
+                _font = Font.CreateDynamicFontFromOSFont(new[] { "Consolas", "Menlo", "Courier New", "monospace" }, FontSize);
+                _style.font = _font;
             }
             _style.fontSize = FontSize;
             if (_backdrop == null)

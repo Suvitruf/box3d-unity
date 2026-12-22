@@ -16,12 +16,17 @@ namespace Box3D.Hybrid.Editor
     [CanEditMultipleObjects]
     public class Box3DRopeEditor : UnityEditor.Editor
     {
+        // Settling is heavy: a full preview world (scene scan + detached shapes) and 300 steps.
+        // Pause between two previews while a slider or handle is being dragged.
+        private const double PreviewInterval = 0.15;
+
         private Box3DRopePreview _simulation;
         private Vector3[] _nodes;
         private bool _simulating;
         private Vector3 _lastStart;
         private Vector3 _lastEnd;
-        private double _nextDrapeTime;
+        private bool _isPreviewOutdated;
+        private double _nextPreviewTime;
 
         private Box3DRope Rope => (Box3DRope)target;
         private bool SingleRope => targets.Length == 1;
@@ -49,7 +54,7 @@ namespace Box3D.Hybrid.Editor
                 // Parameters changed: a running simulation restarts with them; a static preview
                 // just recomputes.
                 if (_simulating) StopSimulation(keepSimulating: true);
-                else RefreshPreview();
+                else _isPreviewOutdated = true;
             }
 
             if (Application.isPlaying) return;
@@ -78,6 +83,7 @@ namespace Box3D.Hybrid.Editor
                 if (GUILayout.Button("Bake Current Shape"))
                 {
                     Undo.RecordObject(Rope, "Bake Box3D Rope");
+                    if (_isPreviewOutdated && !_simulating) RefreshPreview();
                     Rope.Bake(_nodes ?? Rope.ComputeSettledPoints());
                     EditorUtility.SetDirty(Rope);
                     _simulating = false;
@@ -122,23 +128,26 @@ namespace Box3D.Hybrid.Editor
             }
 
             // Re-drape when either endpoint is moved (the running simulation follows by itself).
-            // Settling is heavy — a full preview-world build (scene scan + detached shapes) plus
-            // ~1200 solver substeps — so mid-drag it's throttled to ~6 Hz; releasing the handle
-            // (no hot control) re-drapes immediately, landing the final exact hang.
             if (!_simulating && (_lastStart != Rope.StartWorld || _lastEnd != Rope.EndWorld))
             {
-                bool dragging = GUIUtility.hotControl != 0;
-                if (!dragging || EditorApplication.timeSinceStartup >= _nextDrapeTime)
-                {
-                    _nextDrapeTime = EditorApplication.timeSinceStartup + 0.15;
-                    RefreshPreview();
-                }
+                _isPreviewOutdated = true;
             }
         }
 
         private void OnEditorUpdate()
         {
-            if (!_simulating || Application.isPlaying || !Rope) return;
+            if (Application.isPlaying || !Rope) return;
+            if (!_simulating)
+            {
+                // Also runs after the last change of a drag, so the final shape is always shown.
+                if (_isPreviewOutdated && EditorApplication.timeSinceStartup >= _nextPreviewTime)
+                {
+                    RefreshPreview();
+                    _nextPreviewTime = EditorApplication.timeSinceStartup + PreviewInterval;
+                    SceneView.RepaintAll();
+                }
+                return;
+            }
 
             try
             {
@@ -168,6 +177,7 @@ namespace Box3D.Hybrid.Editor
 
         private void RefreshPreview()
         {
+            _isPreviewOutdated = false;
             // While the live editor simulation runs it owns the preview world — a second
             // Box3DRopePreview here would detach scene geometry twice and leak the first copy.
             if (_simulating || !SingleRope || !Rope || Application.isPlaying) return;

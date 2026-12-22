@@ -79,14 +79,19 @@ namespace Box3D.Entities
             {
                 World world = SystemAPI.GetSingleton<Box3DWorldSingleton>().World;
                 using NativeArray<Entity> entities = _newBodies.ToEntityArray(Allocator.Temp);
-                foreach (Entity entity in entities)
+                using var refs = new NativeArray<Box3DBodyRef>(entities.Length, Allocator.Temp);
+                Span<Box3DBodyRef> created = refs.AsSpan();
+                for (int i = 0; i < entities.Length; i++)
                 {
-                    CreateBody(world, entityManager, entity);
+                    created[i].Value = CreateBody(world, entityManager, entities[i]);
                 }
+
+                // One structural change for the whole batch.
+                entityManager.AddComponentData(_newBodies, refs);
             }
         }
 
-        private static void CreateBody(World world, EntityManager entityManager, Entity entity)
+        private static Body CreateBody(World world, EntityManager entityManager, Entity entity)
         {
             Box3DBodyDefinition definition = entityManager.GetComponentData<Box3DBodyDefinition>(entity);
             Box3DShapeDefinition shape = entityManager.GetComponentData<Box3DShapeDefinition>(entity);
@@ -124,7 +129,7 @@ namespace Box3D.Entities
                     break;
             }
 
-            entityManager.AddComponentData(entity, new Box3DBodyRef { Value = body });
+            return body;
         }
     }
 

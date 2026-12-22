@@ -61,6 +61,25 @@ namespace Box3D.Entities.Tests
         }
 
         [Test]
+        public void Lifecycle_BatchAcrossArchetypes_GivesEachEntityItsOwnBody()
+        {
+            var entities = new Entity[60];
+            for (int i = 0; i < entities.Length; i++)
+            {
+                entities[i] = CreateBodyEntity(Box3DBodyDefinition.Dynamic, Box3DShapeDefinition.Sphere(0.25f), new float3(i, 5f, 0f));
+                if (i % 3 == 0) _entityManager.AddComponent<LocalToWorld>(entities[i]);
+            }
+            Tick();
+
+            for (int i = 0; i < entities.Length; i++)
+            {
+                Body body = _entityManager.GetComponentData<Box3DBodyRef>(entities[i]).Value;
+                Assert.IsTrue(body.IsValid);
+                Assert.AreEqual(i, ((float3)body.Position).x, 1e-4f);
+            }
+        }
+
+        [Test]
         public void Step_FallingBody_LandsOnGround_AndSyncsLocalTransform()
         {
             CreateBodyEntity(Box3DBodyDefinition.Static, Box3DShapeDefinition.Box(new float3(10f, 0.5f, 10f)), float3.zero);

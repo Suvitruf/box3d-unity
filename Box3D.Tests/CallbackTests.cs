@@ -142,6 +142,49 @@ namespace Box3D.Tests
             _world.Destroy();
         }
 
+        [Test]
+        public void MaterialMixCallbacks_AreClearedOnlyByTheWorldThatRegisteredThem()
+        {
+            _world = World.Create(WorldDef.Default);
+            _frictionCalls = 0;
+            _restitutionCalls = 0;
+            _world.SetFrictionCallback((a, idA, b, idB) =>
+            {
+                _frictionCalls++;
+                return math.sqrt(a * b);
+            });
+            _world.SetRestitutionCallback((a, idA, b, idB) =>
+            {
+                _restitutionCalls++;
+                return math.max(a, b);
+            });
+            CreateDynamicSphere(_world, float3.zero, ShapeDef.Default);
+            CreateDynamicSphere(_world, new float3(0.5f, 0f, 0f), ShapeDef.Default);
+
+            World other = World.Create(WorldDef.Default);
+            try
+            {
+                other.SetFrictionCallback(null);
+                other.SetRestitutionCallback(null);
+                _world.Step(TimeStep);
+                Assert.Greater(_frictionCalls, 0, "another world must not clear the friction mixer");
+                Assert.Greater(_restitutionCalls, 0, "another world must not clear the restitution mixer");
+            }
+            finally
+            {
+                other.Destroy();
+            }
+
+            _world.SetFrictionCallback(null);
+            _world.SetRestitutionCallback(null);
+            _frictionCalls = 0;
+            _restitutionCalls = 0;
+            CreateDynamicSphere(_world, new float3(0f, 0.5f, 0f), ShapeDef.Default);
+            _world.Step(TimeStep);
+            Assert.AreEqual(0, _frictionCalls);
+            Assert.AreEqual(0, _restitutionCalls);
+        }
+
         private static Body CreateDynamicSphere(World world, float3 position, in ShapeDef shapeDef)
         {
             BodyDef def = BodyDef.Default;

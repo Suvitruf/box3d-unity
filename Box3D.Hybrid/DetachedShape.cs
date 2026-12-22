@@ -7,7 +7,7 @@ namespace Box3D.Hybrid
     internal sealed class DetachedShape : IDisposable
     {
         internal Shape Shape;
-        internal TriangleMesh Mesh;
+        internal MeshGeometry Mesh;
         internal HeightField Field;
 
         internal DetachedShape(Shape shape) => Shape = shape;
@@ -15,7 +15,8 @@ namespace Box3D.Hybrid
         public void Dispose()
         {
             Shape.Destroy();
-            Mesh.Destroy();
+            Mesh?.Release();
+            Mesh = null;
             Field.Destroy();
         }
     }

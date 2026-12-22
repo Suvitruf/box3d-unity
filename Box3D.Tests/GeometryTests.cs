@@ -363,6 +363,55 @@ namespace Box3D.Tests
         }
 
         [Test]
+        public void Compound_LargerThanTheFirstReadBuffer_RoundTripsThroughANonSeekableStream()
+        {
+            TriangleMesh mesh = TriangleMesh.CreateGrid(250, 250, 0.1f);
+            Compound baked = Compound.Create(meshes: new[]
+            {
+                new CompoundMeshInstance
+                {
+                    Mesh = mesh, Transform = B3Transform.Identity, Scale = new float3(1f), Material = SurfaceMaterial.Default,
+                },
+            });
+            mesh.Destroy();
+            byte[] bytes = baked.ToArray();
+            baked.Destroy();
+            Assert.Greater(bytes.Length, 2 * 1024 * 1024, "the read buffer should have to grow more than once");
+
+            Compound restored = Compound.ReadFrom(new ChunkedStream(new MemoryStream(bytes), chunk: 100_000));
+            Assert.IsTrue(restored.IsCreated);
+            CollectionAssert.AreEqual(bytes, restored.ToArray());
+            restored.Destroy();
+        }
+
+        [Test]
+        public void Compound_HugeSizeInACorruptHeader_FailsAtTheEndOfTheStream()
+        {
+            var bytes = new byte[4096];
+            BitConverter.GetBytes(int.MaxValue).CopyTo(bytes, sizeof(ulong));
+            Assert.Throws<EndOfStreamException>(
+                () => Compound.ReadFrom(new ChunkedStream(new MemoryStream(bytes), chunk: 512)));
+        }
+
+        [Test]
+        public void HeightField_CopyHeights_ReturnsTheGridInItsOriginalOrder()
+        {
+            const int CountX = 5;
+            const int CountZ = 3;
+            var heights = new float[CountX * CountZ];
+            for (int i = 0; i < heights.Length; i++) heights[i] = i * 0.5f - 2f;
+            HeightField field = HeightField.Create(heights, CountX, CountZ, new float3(1f), -10f, 10f);
+
+            var copy = new float[heights.Length];
+            Assert.AreEqual(heights.Length, field.HeightCount);
+            field.CopyHeights(copy);
+            for (int i = 0; i < heights.Length; i++) Assert.AreEqual(heights[i], copy[i], 20f / ushort.MaxValue + 1e-5f);
+            Assert.Throws<ArgumentException>(() => field.CopyHeights(new float[heights.Length - 1]));
+            field.Destroy();
+            Assert.AreEqual(0, field.HeightCount);
+        }
+
+        [Test]
         public void Compound_FromNativeMemory_WrapsBufferInPlace()
         {
             Compound baked = BakeSampleCompound();
