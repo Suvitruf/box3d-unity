@@ -1,5 +1,50 @@
 # Changelog
 
+## [0.9.0] — 2026-12-22
+
+Performance and memory release: shared mesh collision geometry, cheaper compound bodies and idle ropes,
+allocation-free contact polling, and fixes for collisions that were missing or left behind.
+
+### Added
+- **Contact polling without allocations** — `Body.GetContacts(List<ContactData>)` and
+  `Shape.GetContacts(List<ContactData>)` overwrite a list you keep and reuse its manifold arrays.
+  The next call changes those arrays, so copy anything you want to keep longer.
+- `Shape.RayCast` casts a ray against a single shape.
+- `HeightField.HeightCount` and `HeightField.CopyHeights` read back the height grid used for collision.
+
+### Changed
+- **Mesh shapes share collision geometry** — `Box3DMeshShape` components with the same mesh content,
+  scale, Center and placement on their body use one native copy. Creating 20 identical shapes of
+  9800 triangles takes 10 ms instead of 185 ms, and 0.4 MB instead of 7.2 MB. A disabled mesh shape
+  keeps its geometry until it is destroyed, so pooled objects re-enable quickly.
+- **Bodies with many shapes** compute their mass once per activation instead of once per shape. A body
+  with 1000 child spheres is created about twice as fast.
+- **A body at rest in a steady `Box3DWind` may now sleep.** Any change of the wind wakes it, and so does
+  disabling the wind or moving it away. Gusts (on by default) still keep bodies awake.
+- Sleeping ropes no longer update their line every frame.
+- `Box3DTerrainShape` no longer keeps a managed copy of the heightmap (4 MB at 1025², 67 MB at 4097²).
+- `Box3DStatsHud` refreshes its text five times per second instead of every frame.
+- Deformable mesh and hull rebuilds no longer allocate managed arrays for their points.
+- Entities: bodies created in the same update get their `Box3DBodyRef` in one structural change.
+- Editor: the body inspector no longer scans the scene every frame, and the rope inspector limits how
+  often it rebuilds its preview while you edit.
+
+### Fixed
+- `Box3DHullShape` works on round meshes such as Unity's Sphere. The engine limits fully triangulated
+  hulls to 44 vertices, so the shape falls back to that count. A mesh that cannot form a hull
+  logs an error and no longer stops the body's other shapes from being created.
+- `Box3DWind` and `Box3DWaterVolume` no longer miss dynamic bodies in zones with more than 512 shapes.
+- Disabling a `Box3DRope` or its GameObject removes its collision. A dynamic rope resumes with the
+  drape it had, or is rebuilt if its ends moved in the meantime.
+- Mesh shapes with a mirrored (negative) scale are solid again; bodies and rays used to pass through.
+- Passing `null` to `SetFrictionCallback` or `SetRestitutionCallback` no longer clears a callback
+  registered by another world.
+- An exception in one `IBox3DHitReceiver` is logged and no longer drops the remaining hits of the step.
+- `Compound.ReadFrom` no longer reserves up to 2 GB for a corrupt header when the stream cannot
+  report its length.
+- `Box3DStatsHud` destroys its font together with the component.
+- The API generator keeps methods that also have a hand-written overload with different parameters.
+
 ## [0.8.4] — 2026-11-19
 
 ### Added
